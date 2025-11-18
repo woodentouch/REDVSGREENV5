@@ -19,14 +19,14 @@ public class TargetStillAlive : Conditional
 
         if (!target.Value.gameObject.activeInHierarchy)
         {
-            ClearTarget();
+            ClearTarget("inactive");
             return TaskStatus.Failure;
         }
 
         var health = target.Value.GetComponentInChildren<Health>();
         if (health != null && health.Value <= 0f)
         {
-            ClearTarget();
+            ClearTarget("dead");
             return TaskStatus.Failure;
         }
 
@@ -36,7 +36,7 @@ public class TargetStillAlive : Conditional
             var sqrDistance = (target.Value.position - transform.position).sqrMagnitude;
             if (sqrDistance > sqrLimit)
             {
-                ClearTarget();
+                ClearTarget("out of range");
                 return TaskStatus.Failure;
             }
         }
@@ -44,11 +44,13 @@ public class TargetStillAlive : Conditional
         return TaskStatus.Success;
     }
 
-    void ClearTarget()
+    void ClearTarget(string reason)
     {
-        if (clearOnFailure && target != null)
+        if (clearOnFailure && target != null && target.Value != null)
         {
+            var clearedName = target.Value.name;
             target.Value = null;
+            RedBattleLogger.Log($"Target cleared ({reason}): {clearedName}");
         }
     }
 }

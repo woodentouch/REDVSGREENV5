@@ -15,7 +15,7 @@ public class DroneShootRed : Action
     public float aimHeightOffset = 0f;
     public bool singleBarrel = true;
     [UnityEngine.Tooltip("Hard safety so a drone can't fire multiple missiles within the same frame.")]
-    public float minFireInterval = 0.15f;
+    public float minFireInterval = 0.5f;
 
     Drone m_Drone;
     float m_NextAllowedFireTime;

@@ -6,7 +6,7 @@ using UnityEngine;
 [TaskDescription("Returns success if the unit's health ratio falls below the threshold.")]
 public class NeedHealing : Conditional
 {
-    public SharedFloat healthThreshold = 0.7f;
+    public SharedFloat healthThreshold = 0.85f;
     Health m_Health;
 
     public override void OnAwake()
