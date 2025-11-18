@@ -1,0 +1,208 @@
+﻿using System.Collections.Generic;
+using BehaviorDesigner.Runtime;
+using BehaviorDesigner.Runtime.Tasks;
+using UnityEngine;
+
+[TaskCategory("RedArmy/Targeting")]
+[TaskDescription("Locks an enemy that threatens the red home position, prioritizing drones and units near allies.")]
+public class AcquirePriorityTarget : Action
+{
+    public SharedTransform target;
+    public SharedFloat maxSearchRadius = 120f;
+    public SharedFloat protectTurretRadius = 40f;
+    public SharedFloat protectDroneRadius = 32f;
+    public float protectTurretWeight = 2.5f;
+    public float protectDroneWeight = 3.5f;
+    public float distanceWeight = 1.5f;
+    public float droneBias = 4f;
+    public float turretBias = 2f;
+    [UnityEngine.Tooltip("Reduces long range picks so each squad focuses nearby enemies")]
+    public float proximityBonus = 0.6f;
+    [UnityEngine.Tooltip("Penalty applied when a target sits far beyond the preferred distance.")]
+    public float beyondRangePenalty = 0.25f;
+
+    IArmyElement m_Element;
+
+    public override void OnAwake()
+    {
+        m_Element = (IArmyElement)GetComponent(typeof(IArmyElement));
+    }
+
+    public override TaskStatus OnUpdate()
+    {
+        if (m_Element == null || m_Element.ArmyManager == null)
+        {
+            return TaskStatus.Running;
+        }
+
+        var redManager = m_Element.ArmyManager as ArmyManagerRed;
+        var squadRole = redManager != null ? redManager.GetSquadRole(m_Element) : ArmyManagerRed.SquadRole.AntiDroneClose;
+        float droneWeight = droneBias;
+        float turretWeight = turretBias;
+        switch (squadRole)
+        {
+            case ArmyManagerRed.SquadRole.AntiDroneFar:
+                droneWeight *= 1.5f;
+                break;
+            case ArmyManagerRed.SquadRole.AntiTurret:
+                turretWeight *= 4f;
+                droneWeight *= 0.35f;
+                break;
+        }
+        var sharedTarget = redManager?.GetSquadTarget(m_Element);
+        if (sharedTarget != null)
+        {
+            if (target != null)
+            {
+                target.Value = sharedTarget;
+            }
+            RedBattleLogger.Log($"Squad target reused: {sharedTarget.name}");
+            return TaskStatus.Success;
+        }
+
+        var origin = transform.position;
+        var baseRadius = Mathf.Max(5f, maxSearchRadius != null && maxSearchRadius.Value > 0f ? maxSearchRadius.Value : 120f);
+        float bestScore = float.MinValue;
+        Transform bestTarget = null;
+
+        var droneRadius = ResolveSearchRadius(squadRole, false, baseRadius);
+        var turretRadius = ResolveSearchRadius(squadRole, true, baseRadius);
+
+        Evaluate(m_Element.ArmyManager.GetEnemyElements<Drone>(), droneWeight, origin, droneRadius, squadRole, false, ref bestTarget, ref bestScore);
+        Evaluate(m_Element.ArmyManager.GetEnemyElements<FlyingDrone>(), droneWeight * 0.9f, origin, droneRadius, squadRole, false, ref bestTarget, ref bestScore);
+        Evaluate(m_Element.ArmyManager.GetEnemyElements<Turret>(), turretWeight, origin, turretRadius, squadRole, true, ref bestTarget, ref bestScore);
+
+        if (bestTarget == null)
+        {
+            if (target != null)
+            {
+                target.Value = null;
+            }
+            return TaskStatus.Failure;
+        }
+
+        if (redManager != null)
+        {
+            redManager.AssignSquadTarget(m_Element, bestTarget);
+            RedBattleLogger.Log($"Squad target set to {bestTarget.name}");
+        }
+
+        if (target != null)
+        {
+            target.Value = bestTarget;
+        }
+
+        return TaskStatus.Success;
+    }
+
+    void Evaluate(IEnumerable<ArmyElement> enemies, float typeBias, Vector3 origin, float radius, ArmyManagerRed.SquadRole role, bool isTurretList, ref Transform bestTarget, ref float bestScore)
+    {
+        if (enemies == null) return;
+        float radiusSqr = radius * radius;
+        float preferredDistance = ResolvePreferredDistance(role, isTurretList);
+        foreach (var enemy in enemies)
+        {
+            if (enemy == null) continue;
+            var enemyTransform = enemy.transform;
+            float sqrDistance = (enemyTransform.position - origin).sqrMagnitude;
+            if (sqrDistance > radiusSqr)
+            {
+                continue;
+            }
+
+            float score = typeBias;
+            float distance = Mathf.Sqrt(sqrDistance);
+            if (role == ArmyManagerRed.SquadRole.AntiTurret)
+            {
+                score *= isTurretList ? 1.5f : 0.25f;
+            }
+            if (!isTurretList && role == ArmyManagerRed.SquadRole.AntiDroneFar && distance < 18f)
+            {
+                score *= 0.4f;
+            }
+            score += Mathf.Max(0.01f, 1f / (distanceWeight + distance));
+            if (preferredDistance > 0f)
+            {
+                float delta = preferredDistance - distance;
+                if (delta >= 0f)
+                {
+                    score += delta * proximityBonus;
+                }
+                else
+                {
+                    score += delta * beyondRangePenalty;
+                }
+            }
+            score += ComputeProtectionScore(enemyTransform.position);
+
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestTarget = enemyTransform;
+            }
+        }
+    }
+
+    float ResolveSearchRadius(ArmyManagerRed.SquadRole role, bool isTurretList, float baseRadius)
+    {
+        switch (role)
+        {
+            case ArmyManagerRed.SquadRole.AntiDroneClose:
+                return Mathf.Max(5f, Mathf.Min(baseRadius, isTurretList ? 60f : 50f));
+            case ArmyManagerRed.SquadRole.AntiDroneFar:
+                return Mathf.Max(5f, Mathf.Min(baseRadius, isTurretList ? 85f : 95f));
+            case ArmyManagerRed.SquadRole.AntiTurret:
+                if (isTurretList)
+                {
+                    return Mathf.Max(baseRadius, 150f);
+                }
+                return Mathf.Max(5f, Mathf.Min(baseRadius, 60f));
+            default:
+                return baseRadius;
+        }
+    }
+
+    float ResolvePreferredDistance(ArmyManagerRed.SquadRole role, bool isTurretList)
+    {
+        switch (role)
+        {
+            case ArmyManagerRed.SquadRole.AntiDroneClose:
+                return isTurretList ? 45f : 35f;
+            case ArmyManagerRed.SquadRole.AntiDroneFar:
+                return isTurretList ? 70f : 60f;
+            case ArmyManagerRed.SquadRole.AntiTurret:
+                return isTurretList ? 110f : 45f;
+            default:
+                return 0f;
+        }
+    }
+
+    float ComputeProtectionScore(Vector3 enemyPos)
+    {
+        float score = 0f;
+        float turretRadius = Mathf.Max(1f, protectTurretRadius != null && protectTurretRadius.Value > 0f ? protectTurretRadius.Value : 40f);
+        float droneRadius = Mathf.Max(1f, protectDroneRadius != null && protectDroneRadius.Value > 0f ? protectDroneRadius.Value : 32f);
+
+        foreach (var turret in m_Element.ArmyManager.GetFriendlyElements<Turret>())
+        {
+            if (turret == null) continue;
+            var dist = Vector3.Distance(enemyPos, turret.transform.position);
+            if (dist < turretRadius)
+            {
+                score += protectTurretWeight * (turretRadius - dist) / turretRadius;
+            }
+        }
+
+        foreach (var drone in m_Element.ArmyManager.GetFriendlyElements<Drone>())
+        {
+            if (drone == null) continue;
+            var dist = Vector3.Distance(enemyPos, drone.transform.position);
+            if (dist < droneRadius)
+            {
+                score += protectDroneWeight * (droneRadius - dist) / droneRadius;
+            }
+        }
+
+        return score;
+    }
+}
