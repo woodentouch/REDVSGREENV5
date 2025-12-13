@@ -32,12 +32,6 @@ public class SelectEnemyTurret : Action
             return PickRandomTurret();
         }
 
-        // Tant que des drones ennemis sont en vie, on laisse la main au selecteur de drones (priorite anti-air).
-        if (redManagerTyped.CountEnemies<Drone>() > 0)
-        {
-            return TaskStatus.Failure;
-        }
-
         float min = minRadius != null ? Mathf.Max(0f, minRadius.Value) : 0f;
         float max = maxRadius != null && maxRadius.Value > 0f ? maxRadius.Value : Mathf.Infinity;
         var best = FindBestTarget<Turret>(min, max);
@@ -51,6 +45,7 @@ public class SelectEnemyTurret : Action
         if (target != null) target.Value = best;
         RedBattleLogger.Log($"Turret threat selected: {best.name}");
         return TaskStatus.Success;
+
     }
 
     TaskStatus PickRandomTurret()
