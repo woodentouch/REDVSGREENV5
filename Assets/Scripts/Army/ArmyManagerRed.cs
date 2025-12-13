@@ -163,8 +163,7 @@ public class ArmyManagerRed : ArmyManager
 
 		if (target == null)
 		{
-			m_SquadTargets.Remove(squadIdx);
-			RedBattleLogger.Log($"Squad {squadIdx} target cleared");
+			ClearSquadTarget(element);
 			return;
 		}
 
@@ -223,6 +222,19 @@ public class ArmyManagerRed : ArmyManager
 		return health == null || health.Value > 0f;
 	}
 
-}
+	public void ClearSquadTarget(IArmyElement element)
+	{
+		if (element == null) return;
+		if (!m_SquadIndexByElement.TryGetValue(element, out int squadIdx))
+		{
+			return;
+		}
 
+		if (m_SquadTargets.Remove(squadIdx))
+		{
+			RedBattleLogger.Log($"Squad {squadIdx} target cleared");
+		}
+	}
+
+}
 

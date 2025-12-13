@@ -20,6 +20,17 @@ public class AcquirePriorityTarget : Action
     public float proximityBonus = 0.6f;
     [UnityEngine.Tooltip("Penalty applied when a target sits far beyond the preferred distance.")]
     public float beyondRangePenalty = 0.25f;
+    [UnityEngine.Tooltip("Encourages finishing weakened targets to reduce enemy DPS quickly.")]
+    public float woundedPriorityBonus = 2.25f;
+    [UnityEngine.Tooltip("Extra bias to protect healing turrets when enemies get close.")]
+    public float healingTurretBonus = 4f;
+    public float healingTurretRadius = 28f;
+    [UnityEngine.Tooltip("Multiplier on drone targeting while Phase 1 is running.")]
+    public float phaseOneDroneFocus = 1.75f;
+    [UnityEngine.Tooltip("Penalty on turret targeting while Phase 1 is running.")]
+    public float phaseOneTurretPenalty = 0.6f;
+    [UnityEngine.Tooltip("Penalty on turret targeting while enemy drones are still alive (outside Phase 1).")]
+    public float liveDroneTurretPenalty = 0.75f;
 
     IArmyElement m_Element;
 
@@ -39,6 +50,9 @@ public class AcquirePriorityTarget : Action
         var squadRole = redManager != null ? redManager.GetSquadRole(m_Element) : ArmyManagerRed.SquadRole.AntiDroneClose;
         float droneWeight = droneBias;
         float turretWeight = turretBias;
+        bool phaseOne = redManager != null && redManager.IsPhaseOneActive;
+        bool dronesAlive = redManager != null && redManager.CountEnemies<Drone>() > 0;
+        bool allowTurretTargets = !phaseOne && !dronesAlive;
         switch (squadRole)
         {
             case ArmyManagerRed.SquadRole.AntiDroneFar:
@@ -49,15 +63,32 @@ public class AcquirePriorityTarget : Action
                 droneWeight *= 0.35f;
                 break;
         }
+
+        if (phaseOne)
+        {
+            droneWeight *= phaseOneDroneFocus;
+            turretWeight *= phaseOneTurretPenalty;
+        }
+        else if (dronesAlive)
+        {
+            droneWeight *= 1.35f;
+            turretWeight *= liveDroneTurretPenalty;
+        }
+
         var sharedTarget = redManager?.GetSquadTarget(m_Element);
         if (sharedTarget != null)
         {
-            if (target != null)
+            bool isTurret = sharedTarget.GetComponent<Turret>() != null;
+            if (isTurret && !allowTurretTargets && redManager != null)
+            {
+                redManager.ClearSquadTarget(m_Element);
+            }
+            else if (target != null)
             {
                 target.Value = sharedTarget;
+                RedBattleLogger.Log($"Squad target reused: {sharedTarget.name}");
+                return TaskStatus.Success;
             }
-            RedBattleLogger.Log($"Squad target reused: {sharedTarget.name}");
-            return TaskStatus.Success;
         }
 
         var origin = transform.position;
@@ -67,10 +98,22 @@ public class AcquirePriorityTarget : Action
 
         var droneRadius = ResolveSearchRadius(squadRole, false, baseRadius);
         var turretRadius = ResolveSearchRadius(squadRole, true, baseRadius);
+        if (!allowTurretTargets)
+        {
+            turretRadius = 0f;
+            turretWeight = 0f;
+        }
+        else if (phaseOne || dronesAlive)
+        {
+            turretRadius = Mathf.Min(turretRadius, 70f);
+        }
 
         Evaluate(m_Element.ArmyManager.GetEnemyElements<Drone>(), droneWeight, origin, droneRadius, squadRole, false, ref bestTarget, ref bestScore);
         Evaluate(m_Element.ArmyManager.GetEnemyElements<FlyingDrone>(), droneWeight * 0.9f, origin, droneRadius, squadRole, false, ref bestTarget, ref bestScore);
-        Evaluate(m_Element.ArmyManager.GetEnemyElements<Turret>(), turretWeight, origin, turretRadius, squadRole, true, ref bestTarget, ref bestScore);
+        if (allowTurretTargets && turretRadius > 0.1f)
+        {
+            Evaluate(m_Element.ArmyManager.GetEnemyElements<Turret>(), turretWeight, origin, turretRadius, squadRole, true, ref bestTarget, ref bestScore);
+        }
 
         if (bestTarget == null)
         {
@@ -121,6 +164,14 @@ public class AcquirePriorityTarget : Action
                 score *= 0.4f;
             }
             score += Mathf.Max(0.01f, 1f / (distanceWeight + distance));
+
+            var health = enemy.GetComponentInChildren<Health>();
+            if (health != null && health.MaxValue > 0f)
+            {
+                float ratio = Mathf.Clamp01(health.Value / health.MaxValue);
+                score += (1f - ratio) * woundedPriorityBonus;
+            }
+
             if (preferredDistance > 0f)
             {
                 float delta = preferredDistance - distance;
@@ -190,6 +241,12 @@ public class AcquirePriorityTarget : Action
             if (dist < turretRadius)
             {
                 score += protectTurretWeight * (turretRadius - dist) / turretRadius;
+            }
+
+            if (healingTurretBonus > 0f && healingTurretRadius > 0f && turret.GetComponent<RedHealingTurret>() != null)
+            {
+                float healRadius = Mathf.Max(1f, healingTurretRadius);
+                score += healingTurretBonus * Mathf.Clamp01((healRadius - dist) / healRadius);
             }
         }
 

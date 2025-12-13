@@ -9,6 +9,16 @@ public class TargetStillAlive : Conditional
     public SharedTransform target;
     public SharedFloat maxDistance;
     public bool clearOnFailure = true;
+    [UnityEngine.Tooltip("Minimum time to keep the current target locked before allowing a clear (unless dead).")]
+    public float minLockDuration = 1.2f;
+    [UnityEngine.Tooltip("Ignore distance checks while the lock window is active.")]
+    public bool ignoreDistanceDuringLock = true;
+    float m_LockStartTime = -999f;
+
+    public override void OnStart()
+    {
+        m_LockStartTime = Time.time;
+    }
 
     public override TaskStatus OnUpdate()
     {
@@ -30,11 +40,12 @@ public class TargetStillAlive : Conditional
             return TaskStatus.Failure;
         }
 
+        float lockElapsed = Time.time - m_LockStartTime;
         if (maxDistance != null && maxDistance.Value > 0f)
         {
             var sqrLimit = maxDistance.Value * maxDistance.Value;
             var sqrDistance = (target.Value.position - transform.position).sqrMagnitude;
-            if (sqrDistance > sqrLimit)
+            if (sqrDistance > sqrLimit && (!ignoreDistanceDuringLock || lockElapsed >= minLockDuration))
             {
                 ClearTarget("out of range");
                 return TaskStatus.Failure;

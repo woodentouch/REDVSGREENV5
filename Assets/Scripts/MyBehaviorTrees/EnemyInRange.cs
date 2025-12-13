@@ -11,12 +11,25 @@ public class EnemyInRange : Conditional
     public bool requireLineOfSight = true;
     public LayerMask obstacleMask = Physics.DefaultRaycastLayers;
     public SharedVector3 lastKnownTargetPosition;
+    public bool clearTargetOnFailure = true;
+    [UnityEngine.Tooltip("Keeps the target valid for a short duration even if LoS is momentarily lost.")]
+    public float lineOfSightGrace = 0.6f;
+    [UnityEngine.Tooltip("If true, the target is cleared when LoS is broken; otherwise it is kept.")]
+    public bool clearOnLineOfSightFailure = false;
+    IArmyElement m_Element;
+    float m_LastVisibleTime;
+
+    public override void OnAwake()
+    {
+        m_Element = (IArmyElement)GetComponent(typeof(IArmyElement));
+        m_LastVisibleTime = -999f;
+    }
 
     public override TaskStatus OnUpdate()
     {
         if (target == null || target.Value == null)
         {
-            return TaskStatus.Failure;
+            return Fail("missing target");
         }
 
         var droneEye = transform.position + Vector3.up;
@@ -25,7 +38,7 @@ public class EnemyInRange : Conditional
 
         if ((goal - droneEye).sqrMagnitude > allowedDistance * allowedDistance)
         {
-            return TaskStatus.Failure;
+            return Fail("range");
         }
 
         if (requireLineOfSight)
@@ -35,16 +48,42 @@ public class EnemyInRange : Conditional
             {
                 if (!hit.transform.IsChildOf(target.Value))
                 {
-                    return TaskStatus.Failure;
+                    float grace = Mathf.Max(0f, lineOfSightGrace);
+                    if (Time.time - m_LastVisibleTime <= grace)
+                    {
+                        return TaskStatus.Success;
+                    }
+                    return Fail("line of sight");
                 }
             }
         }
 
+        m_LastVisibleTime = Time.time;
         if (lastKnownTargetPosition != null)
         {
             lastKnownTargetPosition.Value = target.Value.position;
         }
 
         return TaskStatus.Success;
+    }
+
+    TaskStatus Fail(string reason)
+    {
+        if (clearTargetOnFailure && target != null && target.Value != null)
+        {
+            var clearedName = target.Value.name;
+            bool isLineOfSightFailure = reason == "line of sight";
+            bool shouldClear = !(isLineOfSightFailure && !clearOnLineOfSightFailure);
+            if (shouldClear)
+            {
+                target.Value = null;
+                RedBattleLogger.Log($"Target cleared ({reason}): {clearedName}");
+                if (m_Element != null && m_Element.ArmyManager is ArmyManagerRed redManager)
+                {
+                    redManager.ClearSquadTarget(m_Element);
+                }
+            }
+        }
+        return TaskStatus.Failure;
     }
 }
