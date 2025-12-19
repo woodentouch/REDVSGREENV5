@@ -151,8 +151,12 @@ public class MoveToTurretPosition : NavMeshMovement
 
     bool ShouldAdvance()
     {
+        if (m_ArmyElement?.ArmyManager is ArmyManagerRed redManager && redManager.PushForward)
+        {
+            return true;
+        }
         if (advanceWhenNoEnemyDrones == null || !advanceWhenNoEnemyDrones.Value) return false;
-        if (!(m_ArmyElement?.ArmyManager is ArmyManagerRed redManager)) return false;
-        return redManager.CountEnemies<Drone>() == 0;
+        if (!(m_ArmyElement?.ArmyManager is ArmyManagerRed fallbackManager)) return false;
+        return fallbackManager.CountEnemies<Drone>() == 0;
     }
 }

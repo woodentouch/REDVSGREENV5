@@ -11,17 +11,19 @@ using BehaviorDesigner.Runtime;
 public class ArmyManagerRed : ArmyManager
 {
     [Header("Phase Control")]
-    [SerializeField] float m_PhaseOneDuration = 30f;
+    [SerializeField] float m_PhaseOneDuration = 5f;
     public enum SquadRole { AntiDroneClose, AntiDroneFar, AntiTurret }
 
     [Header("Squads")]
     [SerializeField] int[] m_SquadPattern = new int[] { 4, 4, 5 };
-    [SerializeField] SquadRole[] m_SquadRoles = new SquadRole[] { SquadRole.AntiDroneClose, SquadRole.AntiDroneFar, SquadRole.AntiTurret };
+    [SerializeField] SquadRole[] m_SquadRoles = new SquadRole[] { SquadRole.AntiTurret, SquadRole.AntiTurret, SquadRole.AntiTurret };
 
     [Header("Formation Radii")]
     [SerializeField] float m_CloseRadius = 6f;
     [SerializeField] float m_FarRadius = 10f;
     [SerializeField] float m_TurretRadius = 14f;
+    [Header("Push Mode")]
+    [SerializeField] bool m_PushForward = true;
 
     float m_PhaseTimer;
     readonly Dictionary<IArmyElement, int> m_SquadIndexByElement = new Dictionary<IArmyElement, int>();
@@ -33,7 +35,8 @@ public class ArmyManagerRed : ArmyManager
     public float PhaseTimer => m_PhaseTimer;
     public float PhaseOneDuration => m_PhaseOneDuration;
     public bool IsPhaseOneActive => PhaseTimer < m_PhaseOneDuration;
-	public float RemainingPhaseOneTime => Mathf.Max(0f, m_PhaseOneDuration - PhaseTimer);
+    public float RemainingPhaseOneTime => Mathf.Max(0f, m_PhaseOneDuration - PhaseTimer);
+    public bool PushForward => m_PushForward;
 
 	private void Awake()
 	{
@@ -275,4 +278,3 @@ public class ArmyManagerRed : ArmyManager
     public bool IsGuardian(IArmyElement element) => false;
     public IReadOnlyList<Turret> GetMartyrTurrets() => Array.Empty<Turret>();
 }
-

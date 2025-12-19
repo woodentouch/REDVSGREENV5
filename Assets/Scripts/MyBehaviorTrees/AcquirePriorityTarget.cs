@@ -13,9 +13,9 @@ public class AcquirePriorityTarget : Action
     public SharedFloat protectDroneRadius = 32f;
     public float protectTurretWeight = 2.5f;
     public float protectDroneWeight = 3.5f;
-    public float distanceWeight = 1.5f;
-    public float droneBias = 4f;
-    public float turretBias = 2f;
+    public float distanceWeight = 1.2f;
+    public float droneBias = 1.8f;
+    public float turretBias = 8f;
     [UnityEngine.Tooltip("Reduces long range picks so each squad focuses nearby enemies")]
     public float proximityBonus = 0.6f;
     [UnityEngine.Tooltip("Penalty applied when a target sits far beyond the preferred distance.")]
@@ -52,7 +52,7 @@ public class AcquirePriorityTarget : Action
         float turretWeight = turretBias;
         bool phaseOne = redManager != null && redManager.IsPhaseOneActive;
         bool dronesAlive = redManager != null && redManager.CountEnemies<Drone>() > 0;
-        bool allowTurretTargets = !phaseOne && !dronesAlive;
+        bool allowTurretTargets = true; // push agressif sur les tourelles
         switch (squadRole)
         {
             case ArmyManagerRed.SquadRole.AntiDroneFar:
@@ -64,16 +64,7 @@ public class AcquirePriorityTarget : Action
                 break;
         }
 
-        if (phaseOne)
-        {
-            droneWeight *= phaseOneDroneFocus;
-            turretWeight *= phaseOneTurretPenalty;
-        }
-        else if (dronesAlive)
-        {
-            droneWeight *= 1.35f;
-            turretWeight *= liveDroneTurretPenalty;
-        }
+        // en mode push, on garde un biais constant vers les tourelles
 
         var sharedTarget = redManager?.GetSquadTarget(m_Element);
         if (sharedTarget != null)
