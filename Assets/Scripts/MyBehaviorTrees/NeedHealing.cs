@@ -19,6 +19,10 @@ public class NeedHealing : Conditional
         var elem = (IArmyElement)GetComponent(typeof(IArmyElement));
         var red = elem != null ? elem.ArmyManager as ArmyManagerRed : null;
         if (red != null && !red.EnableHealing) return TaskStatus.Failure;
+        if (red != null && red.CountAliveEnemies<Turret>() == 0 && red.CountEnemies<Drone>() > 0)
+        {
+            return TaskStatus.Failure;
+        }
 
         if (m_Health == null || m_Health.MaxValue <= 0f) return TaskStatus.Failure;
 

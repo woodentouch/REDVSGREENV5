@@ -4,11 +4,11 @@ using UnityEngine;
 [RequireComponent(typeof(Turret))]
 public class RedHealingTurret : MonoBehaviour
 {
-    [SerializeField] float m_HealRadius = 4f;
-    [SerializeField] float m_HealPerPulse = 50f;
-    [SerializeField] float m_PulseCooldown = 1.5f;
+    [SerializeField] float m_HealRadius = 2.5f;
+    [SerializeField] float m_HealPerPulse = 5f;
+    [SerializeField] float m_PulseCooldown = 0.5f;
     [SerializeField] float m_TargetBonus = 1.5f;
-    [SerializeField] AnimationCurve m_DistanceFalloff = AnimationCurve.Linear(0f, 1f, 1f, 0.2f);
+    [SerializeField] AnimationCurve m_DistanceFalloff = AnimationCurve.Linear(0f, 1f, 1f, 1f);
     [Header("Aura")]
     [SerializeField] bool m_AutoPulse = true;
     [SerializeField] bool m_ShowAura = true;

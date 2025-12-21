@@ -31,6 +31,12 @@ public class AcquirePriorityTarget : Action
     public float phaseOneTurretPenalty = 0.6f;
     [UnityEngine.Tooltip("Penalty on turret targeting while enemy drones are still alive (outside Phase 1).")]
     public float liveDroneTurretPenalty = 0.75f;
+    [UnityEngine.Tooltip("Non-anti-turret squads can target turrets only when enemy drones are below this count.")]
+    public int allowTurretWhenEnemyDronesBelow = 4;
+    [UnityEngine.Tooltip("After this time (seconds), force squads to prioritize drones to finish the match.")]
+    public float forceDroneFocusAfter = 32f;
+    [UnityEngine.Tooltip("Multiplier applied to drone targeting after the forced focus time.")]
+    public float forceDroneFocusBoost = 2.5f;
 
     IArmyElement m_Element;
     static float s_LastLogTime;
@@ -52,9 +58,16 @@ public class AcquirePriorityTarget : Action
         float droneWeight = droneBias;
         float turretWeight = turretBias;
         bool phaseOne = redManager != null && redManager.IsPhaseOneActive;
-        bool dronesAlive = redManager != null && redManager.CountEnemies<Drone>() > 0;
-        bool hasFriendlyTurrets = redManager == null || HasFriendlyTurrets(redManager);
-        bool allowTurretTargets = !dronesAlive || hasFriendlyTurrets;
+        int enemyDroneCount = redManager != null ? redManager.CountEnemies<Drone>() : 0;
+        int enemyTurretCount = redManager != null ? redManager.CountAliveEnemies<Turret>() : 0;
+        bool dronesAlive = enemyDroneCount > 0;
+        int turretThreshold = allowTurretWhenEnemyDronesBelow;
+        if (redManager != null)
+        {
+            turretThreshold = Mathf.Max(0, redManager.TurretSwitchEnemyDroneThreshold);
+        }
+        bool allowTurretTargets = enemyDroneCount <= turretThreshold;
+        bool turretRush = redManager != null && redManager.TurretRushActive;
         switch (squadRole)
         {
             case ArmyManagerRed.SquadRole.AntiDroneFar:
@@ -76,17 +89,84 @@ public class AcquirePriorityTarget : Action
         {
             turretWeight *= liveDroneTurretPenalty;
         }
-
-        if (!allowTurretTargets)
+        if (turretRush && enemyTurretCount > 0)
         {
+            allowTurretTargets = true;
+            turretWeight = Mathf.Max(turretWeight, 10f);
+            droneWeight = 0f;
+        }
+        else
+        {
+            if (!allowTurretTargets)
+            {
+                turretWeight = 0f;
+            }
+
+            if (enemyTurretCount == 0)
+            {
+                allowTurretTargets = false;
+                turretWeight = 0f;
+                droneWeight *= 1.5f;
+            }
+        }
+
+        bool forceDroneFocus = enemyDroneCount > 0
+            && (enemyTurretCount == 0 || (forceDroneFocusAfter > 0f && Timer.Value >= forceDroneFocusAfter));
+        if (forceDroneFocus)
+        {
+            turretRush = false;
+            allowTurretTargets = false;
             turretWeight = 0f;
+            droneWeight *= forceDroneFocusBoost;
+            if (redManager != null)
+            {
+                redManager.AssignTurretFocusTarget(null);
+            }
+        }
+
+        float fallbackDroneWeight = droneWeight;
+
+        if (forceDroneFocus && enemyTurretCount == 0 && redManager != null)
+        {
+            var endgameTarget = redManager.GetOrSelectEndgameDroneTarget();
+            if (endgameTarget != null)
+            {
+                if (target != null)
+                {
+                    target.Value = endgameTarget;
+                }
+                redManager.AssignSquadTarget(m_Element, endgameTarget);
+                return TaskStatus.Success;
+            }
+        }
+        if (turretRush && enemyTurretCount > 0 && redManager != null)
+        {
+            var rushTarget = redManager.GetTurretFocusTarget();
+            if (IsValidTurretTarget(rushTarget))
+            {
+                if (target != null)
+                {
+                    target.Value = rushTarget;
+                }
+                redManager.AssignSquadTarget(m_Element, rushTarget);
+                RedBattleLogger.Log($"Squad target set to {rushTarget.name}");
+                return TaskStatus.Success;
+            }
         }
 
         var sharedTarget = redManager?.GetSquadTarget(m_Element);
         if (sharedTarget != null)
         {
             bool isTurret = sharedTarget.GetComponent<Turret>() != null;
-            if (isTurret && !allowTurretTargets && redManager != null)
+            if (forceDroneFocus && isTurret && redManager != null)
+            {
+                redManager.ClearSquadTarget(m_Element);
+            }
+            else if (turretRush && !isTurret && redManager != null)
+            {
+                redManager.ClearSquadTarget(m_Element);
+            }
+            else if (isTurret && !allowTurretTargets && redManager != null)
             {
                 redManager.ClearSquadTarget(m_Element);
             }
@@ -115,17 +195,41 @@ public class AcquirePriorityTarget : Action
             turretWeight = 0f;
         }
 
-        Evaluate(m_Element.ArmyManager.GetEnemyElements<Drone>(), droneWeight, origin, droneRadius, squadRole, false, ref bestTarget, ref bestScore);
-        Evaluate(m_Element.ArmyManager.GetEnemyElements<FlyingDrone>(), droneWeight * 0.9f, origin, droneRadius, squadRole, false, ref bestTarget, ref bestScore);
+        if (!turretRush || enemyTurretCount == 0)
+        {
+            Evaluate(m_Element.ArmyManager.GetEnemyElements<Drone>(), droneWeight, origin, droneRadius, squadRole, false, ref bestTarget, ref bestScore);
+            Evaluate(m_Element.ArmyManager.GetEnemyElements<FlyingDrone>(), droneWeight * 0.9f, origin, droneRadius, squadRole, false, ref bestTarget, ref bestScore);
+        }
         if (allowTurretTargets && turretRadius > 0.1f)
         {
             Evaluate(m_Element.ArmyManager.GetEnemyElements<Turret>(), turretWeight, origin, turretRadius, squadRole, true, ref bestTarget, ref bestScore);
         }
 
+        if (bestTarget == null && turretRush && enemyTurretCount > 0)
+        {
+            Evaluate(m_Element.ArmyManager.GetEnemyElements<Drone>(), fallbackDroneWeight, origin, droneRadius, squadRole, false, ref bestTarget, ref bestScore);
+            Evaluate(m_Element.ArmyManager.GetEnemyElements<FlyingDrone>(), fallbackDroneWeight * 0.9f, origin, droneRadius, squadRole, false, ref bestTarget, ref bestScore);
+            if (bestTarget != null)
+            {
+                RedBattleLogger.Log("AcquirePriorityTarget: turret rush had no valid turret, fallback to drones");
+                if (Timer.Value >= 30f)
+                {
+                    RedBattleLogger.Log($"[After30s] Turret rush fallback target: {bestTarget.name}");
+                }
+            }
+        }
+
         // Fallback : si rien trouvé, on prend le plus proche ennemi (ignore les rayons/pondérations) pour éviter l'inactivité.
         if (bestTarget == null)
         {
-            bestTarget = FindNearestEnemyAny(origin, 500f, allowTurretTargets);
+            if (turretRush && enemyTurretCount > 0)
+            {
+                bestTarget = FindNearestTurret(origin, 500f);
+            }
+            if (bestTarget == null)
+            {
+                bestTarget = FindNearestEnemyAny(origin, 500f, allowTurretTargets);
+            }
             if (bestTarget == null)
             {
                 if (target != null)
@@ -165,6 +269,10 @@ public class AcquirePriorityTarget : Action
 
         if (redManager != null)
         {
+            if (turretRush && bestTarget.GetComponent<Turret>() != null)
+            {
+                redManager.AssignTurretFocusTarget(bestTarget);
+            }
             redManager.AssignSquadTarget(m_Element, bestTarget);
             RedBattleLogger.Log($"Squad target set to {bestTarget.name}");
         }
@@ -201,9 +309,29 @@ public class AcquirePriorityTarget : Action
         return best;
     }
 
+    Transform FindNearestTurret(Vector3 origin, float maxRadius)
+    {
+        float bestDist = float.MaxValue;
+        Transform best = null;
+
+        foreach (var enemy in m_Element.ArmyManager.GetEnemyElements<Turret>())
+        {
+            TryPick(enemy, origin, maxRadius, ref best, ref bestDist);
+        }
+        return best;
+    }
+
     void TryPick(ArmyElement enemy, Vector3 origin, float maxRadius, ref Transform best, ref float bestDist)
     {
         if (enemy == null) return;
+        if (!enemy.gameObject.activeInHierarchy) return;
+        var health = enemy.GetComponentInChildren<Health>();
+        if (health != null && health.Value <= 0f) return;
+        var enemyElem = enemy.GetComponent<IArmyElement>();
+        if (enemyElem != null && m_Element != null && enemyElem.ArmyManager == m_Element.ArmyManager)
+        {
+            return;
+        }
         float dist = Vector3.Distance(origin, enemy.transform.position);
         if (dist < bestDist && dist <= maxRadius)
         {
@@ -220,6 +348,11 @@ public class AcquirePriorityTarget : Action
         foreach (var enemy in enemies)
         {
             if (enemy == null) continue;
+            var enemyHealth = enemy.GetComponentInChildren<Health>();
+            if (enemyHealth != null && enemyHealth.Value <= 0f)
+            {
+                continue;
+            }
             // skip friendlies defensively
             var enemyElem = enemy.GetComponent<IArmyElement>();
             if (enemyElem != null && m_Element != null && enemyElem.ArmyManager == m_Element.ArmyManager)
@@ -245,7 +378,7 @@ public class AcquirePriorityTarget : Action
             }
             score += Mathf.Max(0.01f, 1f / (distanceWeight + distance));
 
-            var health = enemy.GetComponentInChildren<Health>();
+            var health = enemyHealth;
             if (health != null && health.MaxValue > 0f)
             {
                 float ratio = Mathf.Clamp01(health.Value / health.MaxValue);
@@ -341,6 +474,14 @@ public class AcquirePriorityTarget : Action
         }
 
         return score;
+    }
+
+    bool IsValidTurretTarget(Transform candidate)
+    {
+        if (candidate == null) return false;
+        if (candidate.GetComponent<Turret>() == null) return false;
+        var health = candidate.GetComponentInChildren<Health>();
+        return health == null || health.Value > 0f;
     }
 
     bool HasFriendlyTurrets(ArmyManagerRed redManager)

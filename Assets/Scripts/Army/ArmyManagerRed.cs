@@ -15,8 +15,12 @@ public class ArmyManagerRed : ArmyManager
     public enum SquadRole { AntiDroneClose, AntiDroneFar, AntiTurret }
 
     [Header("Squads")]
-    [SerializeField] int[] m_SquadPattern = new int[] { 4, 4, 5 };
+    [SerializeField] int[] m_SquadPattern = new int[] { 5, 5, 3 };
     [SerializeField] SquadRole[] m_SquadRoles = new SquadRole[] { SquadRole.AntiDroneClose, SquadRole.AntiDroneFar, SquadRole.AntiTurret };
+
+    [Header("Engagement")]
+    [SerializeField] int m_TurretSwitchEnemyDroneThreshold = 4;
+    [SerializeField] bool m_ForceTurretRushUntilTurretsDown = true;
 
     [Header("Formation Radii")]
     [SerializeField] float m_CloseRadius = 6f;
@@ -25,12 +29,17 @@ public class ArmyManagerRed : ArmyManager
     [Header("Push Mode")]
     [SerializeField] bool m_PushForward = true;
     [Header("Healing")]
-    [SerializeField] bool m_EnableHealing = false;
+    [SerializeField] bool m_EnableHealing = true;
+
+    [Header("Kamikaze")]
+    [SerializeField] bool m_EnableKamikaze = true;
+    [SerializeField] int m_KamikazeCount = 3;
 
     float m_PhaseTimer;
     readonly Dictionary<IArmyElement, int> m_SquadIndexByElement = new Dictionary<IArmyElement, int>();
     readonly Dictionary<int, Transform> m_SquadTargets = new Dictionary<int, Transform>();
     Transform m_TurretFocusTarget;
+    Transform m_EndgameDroneTarget;
 
     public static ArmyManagerRed Instance { get; private set; }
 
@@ -40,6 +49,9 @@ public class ArmyManagerRed : ArmyManager
     public float RemainingPhaseOneTime => Mathf.Max(0f, m_PhaseOneDuration - PhaseTimer);
     public bool PushForward => m_PushForward;
     public bool EnableHealing => m_EnableHealing;
+    public int TurretSwitchEnemyDroneThreshold => m_TurretSwitchEnemyDroneThreshold;
+    public bool TurretRushActive => m_ForceTurretRushUntilTurretsDown && CountAliveEnemies<Turret>() > 0;
+    public bool ForceTurretRushUntilTurretsDown => m_ForceTurretRushUntilTurretsDown;
 
 	private void Awake()
 	{
@@ -68,9 +80,12 @@ public class ArmyManagerRed : ArmyManager
     {
         yield return base.Start();
         RedBattleLogger.Initialize(SceneManager.GetActiveScene().name);
+        RedBattleLogger.Log($"DataPath: {Application.dataPath}");
+        RedBattleLogger.Log($"Config: squadPattern=[{FormatIntArray(m_SquadPattern)}], squadRoles=[{FormatRoles(m_SquadRoles)}], enableHealing={m_EnableHealing}, phaseOneDuration={m_PhaseOneDuration:0.##}, turretSwitchThreshold={m_TurretSwitchEnemyDroneThreshold}, turretRush={m_ForceTurretRushUntilTurretsDown}, kamikaze={m_EnableKamikaze}x{m_KamikazeCount}");
         RedBattleLogger.Log("Phase 1 defense window: " + m_PhaseOneDuration + "s");
         BuildSquads();
         EnsureHealingTurrets();
+        AssignKamikazeDrones();
     }
 
     public override void ArmyElementHasBeenKilled(GameObject go)
@@ -149,6 +164,20 @@ public class ArmyManagerRed : ArmyManager
 
     void EnsureHealingTurrets()
     {
+        if (!m_EnableHealing)
+        {
+            foreach (var turret in GetFriendlyElements<Turret>())
+            {
+                if (turret == null) continue;
+                var existing = turret.GetComponent<RedHealingTurret>();
+                if (existing != null)
+                {
+                    Destroy(existing);
+                }
+            }
+            return;
+        }
+
         foreach (var turret in GetFriendlyElements<Turret>())
         {
             if (turret == null) continue;
@@ -263,7 +292,7 @@ public class ArmyManagerRed : ArmyManager
 
     public void AssignTurretFocusTarget(Transform target)
     {
-        if (target == null || !IsTargetValid(target))
+        if (target == null || !IsTargetValid(target) || target.GetComponent<Turret>() == null)
         {
             m_TurretFocusTarget = null;
             return;
@@ -276,8 +305,145 @@ public class ArmyManagerRed : ArmyManager
         }
     }
 
+    public Transform GetEndgameDroneTarget()
+    {
+        if (IsTargetValid(m_EndgameDroneTarget) && IsDroneTarget(m_EndgameDroneTarget))
+        {
+            return m_EndgameDroneTarget;
+        }
+        m_EndgameDroneTarget = null;
+        return null;
+    }
+
+    public Transform GetOrSelectEndgameDroneTarget()
+    {
+        var existing = GetEndgameDroneTarget();
+        if (existing != null)
+        {
+            return existing;
+        }
+
+        Transform best = null;
+        float bestRatio = float.MaxValue;
+        float bestDist = float.MaxValue;
+        Vector3 origin = GetEndgameOrigin();
+        ConsiderEndgameTargets(GetAllEnemiesOfType<Drone>(false), origin, ref best, ref bestRatio, ref bestDist);
+        ConsiderEndgameTargets(GetAllEnemiesOfType<FlyingDrone>(false), origin, ref best, ref bestRatio, ref bestDist);
+
+        if (best != null)
+        {
+            m_EndgameDroneTarget = best;
+            RedBattleLogger.Log($"Endgame focus target: {best.name}");
+        }
+        return best;
+    }
+
+    void ConsiderEndgameTargets(IEnumerable<ArmyElement> enemies, Vector3 origin, ref Transform best, ref float bestRatio, ref float bestDist)
+    {
+        if (enemies == null) return;
+        foreach (var enemy in enemies)
+        {
+            if (enemy == null) continue;
+            var health = enemy.GetComponentInChildren<Health>();
+            if (health != null && health.Value <= 0f) continue;
+            float ratio = 1f;
+            if (health != null && health.MaxValue > 0f)
+            {
+                ratio = health.Value / health.MaxValue;
+            }
+            float dist = (enemy.transform.position - origin).sqrMagnitude;
+            if (ratio < bestRatio - 0.0001f || (Mathf.Abs(ratio - bestRatio) < 0.0001f && dist < bestDist))
+            {
+                best = enemy.transform;
+                bestRatio = ratio;
+                bestDist = dist;
+            }
+        }
+    }
+
+    bool IsDroneTarget(Transform candidate)
+    {
+        if (candidate == null) return false;
+        if (candidate.GetComponent<Drone>() != null) return true;
+        return candidate.GetComponent<FlyingDrone>() != null;
+    }
+
+    Vector3 GetEndgameOrigin()
+    {
+        Vector3 sum = Vector3.zero;
+        int count = 0;
+        foreach (var element in m_ArmyElements)
+        {
+            if (element is Drone || element is FlyingDrone)
+            {
+                var comp = element as Component;
+                if (comp != null)
+                {
+                    sum += comp.transform.position;
+                    count++;
+                }
+            }
+        }
+        return count > 0 ? sum / count : transform.position;
+    }
+
     // Legacy API used by target selectors; roles are currently disabled.
     public bool IsMartyr(IArmyElement element) => false;
     public bool IsGuardian(IArmyElement element) => false;
     public IReadOnlyList<Turret> GetMartyrTurrets() => Array.Empty<Turret>();
+
+    static string FormatIntArray(int[] values)
+    {
+        if (values == null || values.Length == 0) return "";
+        return string.Join(", ", values);
+    }
+
+    void AssignKamikazeDrones()
+    {
+        if (!m_EnableKamikaze || m_KamikazeCount <= 0)
+        {
+            return;
+        }
+
+        int assigned = 0;
+        foreach (var drone in m_ArmyElements.OfType<Drone>())
+        {
+            if (assigned >= m_KamikazeCount)
+            {
+                break;
+            }
+
+            if (drone != null && drone.GetComponent<RedKamikazeDrone>() == null)
+            {
+                drone.gameObject.AddComponent<RedKamikazeDrone>();
+                assigned++;
+            }
+        }
+
+        if (assigned > 0)
+        {
+            RedBattleLogger.Log($"Kamikaze assigned: {assigned} drone(s)");
+        }
+    }
+
+    public int CountAliveEnemies<T>() where T : ArmyElement
+    {
+        int count = 0;
+        foreach (var enemy in GetAllEnemiesOfType<T>(false))
+        {
+            if (enemy == null) continue;
+            var health = enemy.GetComponentInChildren<Health>();
+            if (health == null || health.Value > 0f)
+            {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    static string FormatRoles(SquadRole[] roles)
+    {
+        if (roles == null || roles.Length == 0) return "";
+        return string.Join(", ", roles);
+    }
 }

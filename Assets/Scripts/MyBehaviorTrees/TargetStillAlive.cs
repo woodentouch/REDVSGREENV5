@@ -13,6 +13,8 @@ public class TargetStillAlive : Conditional
     public float minLockDuration = 1.2f;
     [UnityEngine.Tooltip("Ignore distance checks while the lock window is active.")]
     public bool ignoreDistanceDuringLock = true;
+    [UnityEngine.Tooltip("Non-anti-turret squads drop turret targets while enemy drones are above this count.")]
+    public int allowTurretWhenEnemyDronesBelow = 4;
     float m_LockStartTime = -999f;
 
     public override void OnStart()
@@ -30,6 +32,18 @@ public class TargetStillAlive : Conditional
         if (!target.Value.gameObject.activeInHierarchy)
         {
             ClearTarget("inactive");
+            return TaskStatus.Failure;
+        }
+
+        if (ShouldDropTurretTarget())
+        {
+            ClearTarget("turret deprioritized");
+            return TaskStatus.Failure;
+        }
+
+        if (ShouldDropNonTurretDuringRush())
+        {
+            ClearTarget("turret rush override");
             return TaskStatus.Failure;
         }
 
@@ -57,6 +71,41 @@ public class TargetStillAlive : Conditional
         }
 
         return TaskStatus.Success;
+    }
+
+    bool ShouldDropTurretTarget()
+    {
+        if (target == null || target.Value == null) return false;
+        if (target.Value.GetComponent<Turret>() == null) return false;
+
+        var elem = (IArmyElement)GetComponent(typeof(IArmyElement));
+        if (elem == null || !(elem.ArmyManager is ArmyManagerRed redManager)) return false;
+
+        if (redManager.TurretRushActive)
+        {
+            return false;
+        }
+
+        if (redManager.CountAliveEnemies<Turret>() == 0)
+        {
+            return true;
+        }
+
+        int threshold = Mathf.Max(0, redManager.TurretSwitchEnemyDroneThreshold);
+        int enemyDrones = redManager.CountEnemies<Drone>();
+        return enemyDrones > threshold;
+    }
+
+    bool ShouldDropNonTurretDuringRush()
+    {
+        if (target == null || target.Value == null) return false;
+        if (target.Value.GetComponent<Turret>() != null) return false;
+
+        var elem = (IArmyElement)GetComponent(typeof(IArmyElement));
+        if (elem == null || !(elem.ArmyManager is ArmyManagerRed redManager)) return false;
+
+        if (!redManager.TurretRushActive) return false;
+        return redManager.CountAliveEnemies<Turret>() > 0;
     }
 
     void ClearTarget(string reason)

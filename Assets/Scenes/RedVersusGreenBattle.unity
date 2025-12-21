@@ -7910,9 +7910,27 @@ MonoBehaviour:
           m_ObjectArgumentAssemblyTypeName: UnityEngine.Object, UnityEngine
           m_IntArgument: 0
           m_FloatArgument: 0
-          m_StringArgument: 
-          m_BoolArgument: 0
+        m_StringArgument: 
+        m_BoolArgument: 0
         m_CallState: 2
+  m_PhaseOneDuration: 5
+  m_SquadPattern:
+  - 5
+  - 5
+  - 3
+  m_SquadRoles:
+  - 0
+  - 1
+  - 2
+  m_CloseRadius: 6
+  m_FarRadius: 10
+  m_TurretRadius: 14
+  m_PushForward: 1
+  m_EnableHealing: 1
+  m_TurretSwitchEnemyDroneThreshold: 4
+  m_ForceTurretRushUntilTurretsDown: 1
+  m_EnableKamikaze: 1
+  m_KamikazeCount: 3
 --- !u!1 &1971945183
 GameObject:
   m_ObjectHideFlags: 0

@@ -69,6 +69,11 @@ public class SelectEnemyTurret : Action
         foreach (var enemy in m_ArmyElement.ArmyManager.GetEnemyElements<T>())
         {
             if (enemy == null) continue;
+            var health = enemy.GetComponentInChildren<Health>();
+            if (health != null && health.Value <= 0f)
+            {
+                continue;
+            }
             float distance = Vector3.Distance(origin, enemy.transform.position);
             if (distance < minRadiusValue || distance > maxRadiusValue)
             {
