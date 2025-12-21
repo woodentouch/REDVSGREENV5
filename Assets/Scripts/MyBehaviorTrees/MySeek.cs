@@ -16,6 +16,16 @@ namespace BehaviorDesigner.Runtime.Tasks.Movement
         static float s_LastLogTime;
         IArmyElement m_Element;
         const float k_RedTurretEngageDistance = 55f;
+        [Tooltip("Enable hit-and-run behavior once enemy turrets are gone.")]
+        public bool enableEndgameKite = true;
+        [Tooltip("Minimum distance to keep from enemy drones during endgame.")]
+        public float droneKiteMinDistance = 10f;
+        [Tooltip("Maximum distance before re-approaching enemy drones during endgame.")]
+        public float droneKiteMaxDistance = 22f;
+        [Tooltip("Distance to retreat when too close to an enemy drone.")]
+        public float droneKiteRetreatDistance = 12f;
+        [Tooltip("Side offset to create an arc while kiting.")]
+        public float droneKiteStrafeDistance = 7f;
 		public override void OnAwake()
 		{
 			base.OnAwake();
@@ -37,6 +47,11 @@ namespace BehaviorDesigner.Runtime.Tasks.Movement
         {
             // Pas encore de cible : on laisse la séquence avancer.
             if (target.Value == null) return TaskStatus.Success;
+
+            if (ShouldKiteTarget())
+            {
+                return KiteTarget();
+            }
 
             // Recalcule en continu la destination pour suivre les cibles mobiles.
             SetDestination(target.Value.position);
@@ -74,6 +89,59 @@ namespace BehaviorDesigner.Runtime.Tasks.Movement
 
             float sqrDistance = (target.Value.position - transform.position).sqrMagnitude;
             return sqrDistance <= k_RedTurretEngageDistance * k_RedTurretEngageDistance;
+        }
+
+        bool ShouldKiteTarget()
+        {
+            if (!enableEndgameKite || target.Value == null) return false;
+            if (m_Element == null || !(m_Element.ArmyManager is ArmyManagerRed redManager)) return false;
+            if (redManager.CountAliveEnemies<Turret>() > 0) return false;
+            if (redManager.CountEnemies<Drone>() == 0) return false;
+            return target.Value.GetComponent<Drone>() != null || target.Value.GetComponent<FlyingDrone>() != null;
+        }
+
+        TaskStatus KiteTarget()
+        {
+            Vector3 selfPos = transform.position;
+            Vector3 targetPos = target.Value.position;
+            Vector3 toTarget = targetPos - selfPos;
+            float distance = toTarget.magnitude;
+            if (distance <= 0.001f)
+            {
+                return TaskStatus.Success;
+            }
+
+            float minDist = Mathf.Max(1f, droneKiteMinDistance);
+            float maxDist = Mathf.Max(minDist + 0.1f, droneKiteMaxDistance);
+            Vector3 dir = toTarget / distance;
+
+            if (distance < minDist)
+            {
+                Vector3 retreat = selfPos - dir * Mathf.Max(1f, droneKiteRetreatDistance);
+                if (SamplePosition(ref retreat))
+                {
+                    SetDestination(retreat);
+                }
+                return TaskStatus.Success;
+            }
+
+            if (distance > maxDist)
+            {
+                SetDestination(targetPos);
+                return TaskStatus.Running;
+            }
+
+            Vector3 perpendicular = Vector3.Cross(Vector3.up, dir);
+            if ((index % 2) == 0)
+            {
+                perpendicular = -perpendicular;
+            }
+            Vector3 orbitPoint = targetPos - dir * ((minDist + maxDist) * 0.5f) + perpendicular.normalized * droneKiteStrafeDistance;
+            if (SamplePosition(ref orbitPoint))
+            {
+                SetDestination(orbitPoint);
+            }
+            return TaskStatus.Success;
         }
     }
 }
