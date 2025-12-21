@@ -33,6 +33,7 @@ public class AcquirePriorityTarget : Action
     public float liveDroneTurretPenalty = 0.75f;
 
     IArmyElement m_Element;
+    static float s_LastLogTime;
 
     public override void OnAwake()
     {
@@ -76,6 +77,10 @@ public class AcquirePriorityTarget : Action
             }
             else if (target != null)
             {
+                if (Timer.Value >= 30f)
+                {
+                    RedBattleLogger.Log($"[After30s] Reusing squad target: {sharedTarget.name}");
+                }
                 target.Value = sharedTarget;
                 RedBattleLogger.Log($"Squad target reused: {sharedTarget.name}");
                 return TaskStatus.Success;
@@ -94,16 +99,37 @@ public class AcquirePriorityTarget : Action
             turretRadius = 0f;
             turretWeight = 0f;
         }
-        else if (phaseOne || dronesAlive)
-        {
-            turretRadius = Mathf.Min(turretRadius, 70f);
-        }
 
         Evaluate(m_Element.ArmyManager.GetEnemyElements<Drone>(), droneWeight, origin, droneRadius, squadRole, false, ref bestTarget, ref bestScore);
         Evaluate(m_Element.ArmyManager.GetEnemyElements<FlyingDrone>(), droneWeight * 0.9f, origin, droneRadius, squadRole, false, ref bestTarget, ref bestScore);
         if (allowTurretTargets && turretRadius > 0.1f)
         {
             Evaluate(m_Element.ArmyManager.GetEnemyElements<Turret>(), turretWeight, origin, turretRadius, squadRole, true, ref bestTarget, ref bestScore);
+        }
+
+        // Fallback : si rien trouvé, on prend le plus proche ennemi (ignore les rayons/pondérations) pour éviter l'inactivité.
+        if (bestTarget == null)
+        {
+            bestTarget = FindNearestEnemyAny(origin, 500f);
+            if (bestTarget == null)
+            {
+                if (target != null)
+                {
+                    target.Value = null;
+                }
+                if (Timer.Value >= 30f)
+                {
+                    RedBattleLogger.Log("[After30s] AcquirePriorityTarget: no enemy found (even fallback)");
+                }
+                RedBattleLogger.Log("AcquirePriorityTarget: no enemy found (even fallback)");
+                return TaskStatus.Failure;
+            }
+            bestScore = -1f; // marqueur sans importance
+            RedBattleLogger.Log($"AcquirePriorityTarget: fallback to nearest {bestTarget.name}");
+            if (Timer.Value >= 30f)
+            {
+                RedBattleLogger.Log($"[After30s] Fallback target: {bestTarget.name}");
+            }
         }
 
         if (bestTarget == null)
@@ -113,6 +139,13 @@ public class AcquirePriorityTarget : Action
                 target.Value = null;
             }
             return TaskStatus.Failure;
+        }
+
+        if (Timer.Value >= 30f && Time.time - s_LastLogTime > 0.5f)
+        {
+            float dist = Vector3.Distance(origin, bestTarget.position);
+            RedBattleLogger.Log($"[After30s] AcquirePriorityTarget chose {bestTarget.name} (role={squadRole}, score={bestScore:0.00}, dist={dist:0.0}, droneRadius={droneRadius:0.0}, turretRadius={turretRadius:0.0})");
+            s_LastLogTime = Time.time;
         }
 
         if (redManager != null)
@@ -127,6 +160,38 @@ public class AcquirePriorityTarget : Action
         }
 
         return TaskStatus.Success;
+    }
+
+    Transform FindNearestEnemyAny(Vector3 origin, float maxRadius)
+    {
+        float bestDist = float.MaxValue;
+        Transform best = null;
+
+        // Parcours drones et tourelles adverses sans pondération, pour garantir un lock.
+        foreach (var enemy in m_Element.ArmyManager.GetEnemyElements<Drone>())
+        {
+            TryPick(enemy, origin, maxRadius, ref best, ref bestDist);
+        }
+        foreach (var enemy in m_Element.ArmyManager.GetEnemyElements<FlyingDrone>())
+        {
+            TryPick(enemy, origin, maxRadius, ref best, ref bestDist);
+        }
+        foreach (var enemy in m_Element.ArmyManager.GetEnemyElements<Turret>())
+        {
+            TryPick(enemy, origin, maxRadius, ref best, ref bestDist);
+        }
+        return best;
+    }
+
+    void TryPick(ArmyElement enemy, Vector3 origin, float maxRadius, ref Transform best, ref float bestDist)
+    {
+        if (enemy == null) return;
+        float dist = Vector3.Distance(origin, enemy.transform.position);
+        if (dist < bestDist && dist <= maxRadius)
+        {
+            bestDist = dist;
+            best = enemy.transform;
+        }
     }
 
     void Evaluate(IEnumerable<ArmyElement> enemies, float typeBias, Vector3 origin, float radius, ArmyManagerRed.SquadRole role, bool isTurretList, ref Transform bestTarget, ref float bestScore)
@@ -190,9 +255,9 @@ public class AcquirePriorityTarget : Action
         switch (role)
         {
             case ArmyManagerRed.SquadRole.AntiDroneClose:
-                return Mathf.Max(5f, Mathf.Min(baseRadius, isTurretList ? 60f : 50f));
+                return Mathf.Max(5f, Mathf.Min(baseRadius, isTurretList ? 80f : 90f));
             case ArmyManagerRed.SquadRole.AntiDroneFar:
-                return Mathf.Max(5f, Mathf.Min(baseRadius, isTurretList ? 85f : 95f));
+                return Mathf.Max(5f, Mathf.Min(baseRadius, isTurretList ? 100f : 120f));
             case ArmyManagerRed.SquadRole.AntiTurret:
                 if (isTurretList)
                 {

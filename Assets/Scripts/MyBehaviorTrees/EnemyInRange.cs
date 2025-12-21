@@ -38,7 +38,11 @@ public class EnemyInRange : Conditional
 
         if ((goal - droneEye).sqrMagnitude > allowedDistance * allowedDistance)
         {
-            return Fail("range");
+            if (Timer.Value >= 30f)
+            {
+                RedBattleLogger.Log($"[After30s] EnemyInRange out of range for {target.Value.name} at dist={Vector3.Distance(droneEye, goal):0.0} > {allowedDistance}");
+            }
+            return TaskStatus.Running; // on laisse le mouvement rapprocher la cible
         }
 
         if (requireLineOfSight)
@@ -77,13 +81,16 @@ public class EnemyInRange : Conditional
             if (shouldClear)
             {
                 target.Value = null;
-                RedBattleLogger.Log($"Target cleared ({reason}): {clearedName}");
+                if (Timer.Value >= 30f)
+                {
+                    RedBattleLogger.Log($"[After30s] Target cleared ({reason}): {clearedName}");
+                }
                 if (m_Element != null && m_Element.ArmyManager is ArmyManagerRed redManager)
                 {
                     redManager.ClearSquadTarget(m_Element);
                 }
             }
         }
-        return TaskStatus.Failure;
+        return reason == "range" ? TaskStatus.Running : TaskStatus.Failure;
     }
 }

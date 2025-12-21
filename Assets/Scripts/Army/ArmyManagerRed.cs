@@ -16,7 +16,7 @@ public class ArmyManagerRed : ArmyManager
 
     [Header("Squads")]
     [SerializeField] int[] m_SquadPattern = new int[] { 4, 4, 5 };
-    [SerializeField] SquadRole[] m_SquadRoles = new SquadRole[] { SquadRole.AntiTurret, SquadRole.AntiTurret, SquadRole.AntiTurret };
+    [SerializeField] SquadRole[] m_SquadRoles = new SquadRole[] { SquadRole.AntiDroneClose, SquadRole.AntiDroneFar, SquadRole.AntiTurret };
 
     [Header("Formation Radii")]
     [SerializeField] float m_CloseRadius = 6f;

@@ -47,6 +47,10 @@ public class TargetStillAlive : Conditional
             var sqrDistance = (target.Value.position - transform.position).sqrMagnitude;
             if (sqrDistance > sqrLimit && (!ignoreDistanceDuringLock || lockElapsed >= minLockDuration))
             {
+                if (Timer.Value >= 30f)
+                {
+                    RedBattleLogger.Log($"[After30s] TargetStillAlive clearing (out of range) {target.Value.name} at dist={Mathf.Sqrt(sqrDistance):0.0} > {maxDistance.Value}");
+                }
                 ClearTarget("out of range");
                 return TaskStatus.Failure;
             }

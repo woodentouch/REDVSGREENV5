@@ -13,6 +13,7 @@ namespace BehaviorDesigner.Runtime.Tasks.Movement
 
         int index;
         static int nObjects = 0;
+        static float s_LastLogTime;
 		public override void OnAwake()
 		{
 			base.OnAwake();
@@ -23,7 +24,7 @@ namespace BehaviorDesigner.Runtime.Tasks.Movement
         {
             base.OnStart();
             m_NavMeshAgent.stoppingDistance = m_ArriveDistance.Value; // DAVID B. le 15/09/2025
-            if (target.Value)SetDestination(target.Value.position);
+            if (target.Value) SetDestination(target.Value.position);
 
         }
 
@@ -32,6 +33,16 @@ namespace BehaviorDesigner.Runtime.Tasks.Movement
         public override TaskStatus OnUpdate()
         {
             if (target.Value == null) return TaskStatus.Failure;
+
+            // Recalcule en continu la destination pour suivre les cibles mobiles.
+            SetDestination(target.Value.position);
+
+            if (Timer.Value >= 30f && Time.time - s_LastLogTime > 0.5f)
+            {
+                float dist = Vector3.Distance(transform.position, target.Value.position);
+                RedBattleLogger.Log($"[After30s] MySeek toward {target.Value.name} dist={dist:0.0}");
+                s_LastLogTime = Time.time;
+            }
 
             if (HasArrived()) return TaskStatus.Success;
 
