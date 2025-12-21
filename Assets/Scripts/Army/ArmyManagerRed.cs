@@ -129,6 +129,7 @@ public class ArmyManagerRed : ArmyManager
         RefreshHudDisplay(); //pour une derniŠre mise … jour en cas de victoire
         RedBattleLogger.Log("Green army defeated");
         RedBattleLogger.FlushToConsole("Victory log");
+        RedBattleLogger.Disable();
     }
 
     void BuildSquads()
