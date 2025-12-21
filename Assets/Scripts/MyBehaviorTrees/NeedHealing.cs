@@ -16,15 +16,14 @@ public class NeedHealing : Conditional
 
     public override TaskStatus OnUpdate()
     {
-        if (m_Health == null || m_Health.MaxValue <= 0f)
-        {
-            return TaskStatus.Failure;
-        }
+        var elem = (IArmyElement)GetComponent(typeof(IArmyElement));
+        var red = elem != null ? elem.ArmyManager as ArmyManagerRed : null;
+        if (red != null && !red.EnableHealing) return TaskStatus.Failure;
+
+        if (m_Health == null || m_Health.MaxValue <= 0f) return TaskStatus.Failure;
 
         float ratio = m_Health.Value / m_Health.MaxValue;
         float threshold = healthThreshold != null ? healthThreshold.Value : 0.7f;
         return ratio <= threshold ? TaskStatus.Success : TaskStatus.Failure;
     }
 }
-
-

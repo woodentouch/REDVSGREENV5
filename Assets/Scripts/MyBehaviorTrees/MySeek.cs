@@ -14,10 +14,13 @@ namespace BehaviorDesigner.Runtime.Tasks.Movement
         int index;
         static int nObjects = 0;
         static float s_LastLogTime;
+        IArmyElement m_Element;
+        const float k_RedTurretEngageDistance = 55f;
 		public override void OnAwake()
 		{
 			base.OnAwake();
             index = nObjects++;
+            m_Element = (IArmyElement)GetComponent(typeof(IArmyElement));
 		}
 
 		public override void OnStart()
@@ -32,19 +35,18 @@ namespace BehaviorDesigner.Runtime.Tasks.Movement
         // Return running if the agent hasn't reached the destination yet
         public override TaskStatus OnUpdate()
         {
-            if (target.Value == null) return TaskStatus.Failure;
+            // Pas encore de cible : on laisse la séquence avancer.
+            if (target.Value == null) return TaskStatus.Success;
 
             // Recalcule en continu la destination pour suivre les cibles mobiles.
             SetDestination(target.Value.position);
 
-            if (Timer.Value >= 30f && Time.time - s_LastLogTime > 0.5f)
-            {
-                float dist = Vector3.Distance(transform.position, target.Value.position);
-                RedBattleLogger.Log($"[After30s] MySeek toward {target.Value.name} dist={dist:0.0}");
-                s_LastLogTime = Time.time;
-            }
-
             if (HasArrived()) return TaskStatus.Success;
+
+            if (IsRedTurretInEngageRange())
+            {
+                return TaskStatus.Success;
+            }
 
             //if((Time.frameCount % nObjects) ==index)
             //    SetDestination(target.Value.position);
@@ -56,6 +58,22 @@ namespace BehaviorDesigner.Runtime.Tasks.Movement
         {
             base.OnReset();
             target = null;
+        }
+
+        bool IsRedTurretInEngageRange()
+        {
+            if (m_Element == null || !(m_Element.ArmyManager is ArmyManagerRed))
+            {
+                return false;
+            }
+
+            if (target.Value == null || target.Value.GetComponent<Turret>() == null)
+            {
+                return false;
+            }
+
+            float sqrDistance = (target.Value.position - transform.position).sqrMagnitude;
+            return sqrDistance <= k_RedTurretEngageDistance * k_RedTurretEngageDistance;
         }
     }
 }

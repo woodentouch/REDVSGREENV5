@@ -24,6 +24,8 @@ public class ArmyManagerRed : ArmyManager
     [SerializeField] float m_TurretRadius = 14f;
     [Header("Push Mode")]
     [SerializeField] bool m_PushForward = true;
+    [Header("Healing")]
+    [SerializeField] bool m_EnableHealing = false;
 
     float m_PhaseTimer;
     readonly Dictionary<IArmyElement, int> m_SquadIndexByElement = new Dictionary<IArmyElement, int>();
@@ -37,6 +39,7 @@ public class ArmyManagerRed : ArmyManager
     public bool IsPhaseOneActive => PhaseTimer < m_PhaseOneDuration;
     public float RemainingPhaseOneTime => Mathf.Max(0f, m_PhaseOneDuration - PhaseTimer);
     public bool PushForward => m_PushForward;
+    public bool EnableHealing => m_EnableHealing;
 
 	private void Awake()
 	{

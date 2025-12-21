@@ -10,53 +10,21 @@ public class MoveIntoHealAura : NavMeshMovement
     public SharedTransform healingTurret;
     public SharedFloat stopRadius = 1.5f;
 
-    Transform TargetTurret => healingTurret != null && healingTurret.Value != null ? healingTurret.Value : null;
-    Vector3 m_LastDestination;
-
-    public override void OnStart()
-    {
-        base.OnStart();
-        UpdateDestination(true);
-    }
-
     public override TaskStatus OnUpdate()
     {
-        if (TargetTurret == null)
-        {
-            return TaskStatus.Failure;
-        }
+        var elem = (IArmyElement)GetComponent(typeof(IArmyElement));
+        var red = elem != null ? elem.ArmyManager as ArmyManagerRed : null;
+        if (red != null && !red.EnableHealing) return TaskStatus.Failure;
 
-        UpdateDestination(false);
+        if (healingTurret == null || healingTurret.Value == null) return TaskStatus.Failure;
 
-        var flatDelta = transform.position - m_LastDestination;
+        Vector3 dest = healingTurret.Value.position;
+        dest.y = transform.position.y;
+        SetDestination(dest);
+
+        var flatDelta = transform.position - dest;
         flatDelta.y = 0f;
         float radius = Mathf.Max(0.1f, stopRadius != null ? stopRadius.Value : 1.5f);
-        if (flatDelta.sqrMagnitude <= radius * radius)
-        {
-            return TaskStatus.Success;
-        }
-
-        return TaskStatus.Running;
-    }
-
-    bool UpdateDestination(bool force)
-    {
-        if (TargetTurret == null)
-        {
-            return false;
-        }
-
-        Vector3 destination = TargetTurret.position;
-        destination.y = transform.position.y;
-        bool changed = force || (Vector3.SqrMagnitude(destination - m_LastDestination) > 0.1f);
-        if (!changed)
-        {
-            return false;
-        }
-
-        m_LastDestination = destination;
-        SetDestination(destination);
-        return true;
+        return flatDelta.sqrMagnitude <= radius * radius ? TaskStatus.Success : TaskStatus.Running;
     }
 }
-

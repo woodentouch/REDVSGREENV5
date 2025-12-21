@@ -14,8 +14,8 @@ public class AcquirePriorityTarget : Action
     public float protectTurretWeight = 2.5f;
     public float protectDroneWeight = 3.5f;
     public float distanceWeight = 1.2f;
-    public float droneBias = 1.8f;
-    public float turretBias = 8f;
+    public float droneBias = 6f;
+    public float turretBias = 2f;
     [UnityEngine.Tooltip("Reduces long range picks so each squad focuses nearby enemies")]
     public float proximityBonus = 0.6f;
     [UnityEngine.Tooltip("Penalty applied when a target sits far beyond the preferred distance.")]
@@ -53,7 +53,8 @@ public class AcquirePriorityTarget : Action
         float turretWeight = turretBias;
         bool phaseOne = redManager != null && redManager.IsPhaseOneActive;
         bool dronesAlive = redManager != null && redManager.CountEnemies<Drone>() > 0;
-        bool allowTurretTargets = true; // push agressif sur les tourelles
+        bool hasFriendlyTurrets = redManager == null || HasFriendlyTurrets(redManager);
+        bool allowTurretTargets = !dronesAlive || hasFriendlyTurrets;
         switch (squadRole)
         {
             case ArmyManagerRed.SquadRole.AntiDroneFar:
@@ -65,7 +66,21 @@ public class AcquirePriorityTarget : Action
                 break;
         }
 
-        // en mode push, on garde un biais constant vers les tourelles
+        if (phaseOne)
+        {
+            droneWeight *= phaseOneDroneFocus;
+            turretWeight *= phaseOneTurretPenalty;
+        }
+
+        if (dronesAlive && squadRole != ArmyManagerRed.SquadRole.AntiTurret)
+        {
+            turretWeight *= liveDroneTurretPenalty;
+        }
+
+        if (!allowTurretTargets)
+        {
+            turretWeight = 0f;
+        }
 
         var sharedTarget = redManager?.GetSquadTarget(m_Element);
         if (sharedTarget != null)
@@ -110,7 +125,7 @@ public class AcquirePriorityTarget : Action
         // Fallback : si rien trouvé, on prend le plus proche ennemi (ignore les rayons/pondérations) pour éviter l'inactivité.
         if (bestTarget == null)
         {
-            bestTarget = FindNearestEnemyAny(origin, 500f);
+            bestTarget = FindNearestEnemyAny(origin, 500f, allowTurretTargets);
             if (bestTarget == null)
             {
                 if (target != null)
@@ -162,7 +177,7 @@ public class AcquirePriorityTarget : Action
         return TaskStatus.Success;
     }
 
-    Transform FindNearestEnemyAny(Vector3 origin, float maxRadius)
+    Transform FindNearestEnemyAny(Vector3 origin, float maxRadius, bool allowTurretTargets)
     {
         float bestDist = float.MaxValue;
         Transform best = null;
@@ -176,9 +191,12 @@ public class AcquirePriorityTarget : Action
         {
             TryPick(enemy, origin, maxRadius, ref best, ref bestDist);
         }
-        foreach (var enemy in m_Element.ArmyManager.GetEnemyElements<Turret>())
+        if (allowTurretTargets)
         {
-            TryPick(enemy, origin, maxRadius, ref best, ref bestDist);
+            foreach (var enemy in m_Element.ArmyManager.GetEnemyElements<Turret>())
+            {
+                TryPick(enemy, origin, maxRadius, ref best, ref bestDist);
+            }
         }
         return best;
     }
@@ -202,6 +220,12 @@ public class AcquirePriorityTarget : Action
         foreach (var enemy in enemies)
         {
             if (enemy == null) continue;
+            // skip friendlies defensively
+            var enemyElem = enemy.GetComponent<IArmyElement>();
+            if (enemyElem != null && m_Element != null && enemyElem.ArmyManager == m_Element.ArmyManager)
+            {
+                continue;
+            }
             var enemyTransform = enemy.transform;
             float sqrDistance = (enemyTransform.position - origin).sqrMagnitude;
             if (sqrDistance > radiusSqr)
@@ -317,5 +341,17 @@ public class AcquirePriorityTarget : Action
         }
 
         return score;
+    }
+
+    bool HasFriendlyTurrets(ArmyManagerRed redManager)
+    {
+        foreach (var turret in redManager.GetFriendlyElements<Turret>())
+        {
+            if (turret != null)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 }
