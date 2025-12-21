@@ -50,7 +50,8 @@ public class FindNearestFriendlyTurret : Action
             {
                 friendlyTurret.Value = null;
             }
-            return TaskStatus.Failure;
+            // Pas de tourelle : on laisse le BT poursuivre avec un fallback (avance directe).
+            return TaskStatus.Success;
         }
 
         if (friendlyTurret != null)

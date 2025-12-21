@@ -35,7 +35,8 @@ public class MoveToTurretPosition : NavMeshMovement
 
     public override TaskStatus OnUpdate()
     {
-        if (turret == null || turret.Value == null)
+        bool hasTurret = turret != null && turret.Value != null;
+        if (!hasTurret && !ShouldAdvance())
         {
             return TaskStatus.Failure;
         }
@@ -100,10 +101,15 @@ public class MoveToTurretPosition : NavMeshMovement
             float offset = attackOffset != null && attackOffset.Value > 0f ? attackOffset.Value : 6f;
             anchor -= dir * offset;
         }
-        else
+        else if (turret != null && turret.Value != null)
         {
             anchor = turret.Value.position;
             anchor.y = transform.position.y;
+        }
+        else
+        {
+            // Aucun ancrage : rester sur place (évite un NaN) en attendant une cible d'avance.
+            anchor = transform.position;
         }
 
         return anchor + GetFormationOffset();

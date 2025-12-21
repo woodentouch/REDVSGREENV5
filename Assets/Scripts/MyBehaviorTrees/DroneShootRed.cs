@@ -13,7 +13,7 @@ public class DroneShootRed : Action
     public float maxLeadTime = 1.5f;
     public bool lockAimToGround = true;
     public float aimHeightOffset = 0f;
-    public bool singleBarrel = true;
+    public bool singleBarrel = false;
     [UnityEngine.Tooltip("Hard safety so a drone can't fire multiple missiles within the same frame.")]
     public float minFireInterval = 0.5f;
 
