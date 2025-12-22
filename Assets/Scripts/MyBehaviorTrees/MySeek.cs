@@ -19,13 +19,19 @@ namespace BehaviorDesigner.Runtime.Tasks.Movement
         [Tooltip("Enable hit-and-run behavior once enemy turrets are gone.")]
         public bool enableEndgameKite = true;
         [Tooltip("Minimum distance to keep from enemy drones during endgame.")]
-        public float droneKiteMinDistance = 10f;
+        public float droneKiteMinDistance = 14f;
         [Tooltip("Maximum distance before re-approaching enemy drones during endgame.")]
-        public float droneKiteMaxDistance = 22f;
+        public float droneKiteMaxDistance = 28f;
         [Tooltip("Distance to retreat when too close to an enemy drone.")]
-        public float droneKiteRetreatDistance = 12f;
+        public float droneKiteRetreatDistance = 16f;
         [Tooltip("Side offset to create an arc while kiting.")]
-        public float droneKiteStrafeDistance = 7f;
+        public float droneKiteStrafeDistance = 10f;
+        [Tooltip("Minimum time between destination updates when kiting.")]
+        public float droneKiteRepathInterval = 0.2f;
+        [Tooltip("Minimum distance change before updating the kite destination.")]
+        public float droneKiteDestinationThreshold = 0.6f;
+        float m_NextKiteRepathTime;
+        Vector3 m_LastKiteDestination;
 		public override void OnAwake()
 		{
 			base.OnAwake();
@@ -33,11 +39,13 @@ namespace BehaviorDesigner.Runtime.Tasks.Movement
             m_Element = (IArmyElement)GetComponent(typeof(IArmyElement));
 		}
 
-		public override void OnStart()
+        public override void OnStart()
         {
             base.OnStart();
             m_NavMeshAgent.stoppingDistance = m_ArriveDistance.Value; // DAVID B. le 15/09/2025
             if (target.Value) SetDestination(target.Value.position);
+            m_NextKiteRepathTime = 0f;
+            m_LastKiteDestination = transform.position;
 
         }
 
@@ -120,14 +128,14 @@ namespace BehaviorDesigner.Runtime.Tasks.Movement
                 Vector3 retreat = selfPos - dir * Mathf.Max(1f, droneKiteRetreatDistance);
                 if (SamplePosition(ref retreat))
                 {
-                    SetDestination(retreat);
+                    SetKiteDestination(retreat);
                 }
                 return TaskStatus.Success;
             }
 
             if (distance > maxDist)
             {
-                SetDestination(targetPos);
+                SetKiteDestination(targetPos);
                 return TaskStatus.Running;
             }
 
@@ -139,9 +147,26 @@ namespace BehaviorDesigner.Runtime.Tasks.Movement
             Vector3 orbitPoint = targetPos - dir * ((minDist + maxDist) * 0.5f) + perpendicular.normalized * droneKiteStrafeDistance;
             if (SamplePosition(ref orbitPoint))
             {
-                SetDestination(orbitPoint);
+                SetKiteDestination(orbitPoint);
             }
             return TaskStatus.Success;
+        }
+
+        void SetKiteDestination(Vector3 destination)
+        {
+            float threshold = Mathf.Max(0.05f, droneKiteDestinationThreshold);
+            float interval = Mathf.Max(0.02f, droneKiteRepathInterval);
+            if (Time.time < m_NextKiteRepathTime)
+            {
+                if ((destination - m_LastKiteDestination).sqrMagnitude < threshold * threshold)
+                {
+                    return;
+                }
+            }
+
+            SetDestination(destination);
+            m_LastKiteDestination = destination;
+            m_NextKiteRepathTime = Time.time + interval;
         }
     }
 }

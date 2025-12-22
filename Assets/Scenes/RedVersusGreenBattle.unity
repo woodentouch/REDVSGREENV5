@@ -7930,7 +7930,9 @@ MonoBehaviour:
   m_TurretSwitchEnemyDroneThreshold: 4
   m_ForceTurretRushUntilTurretsDown: 1
   m_EnableKamikaze: 1
-  m_KamikazeCount: 3
+  m_KamikazeCount: 1
+  m_KamikazeTurretTargets:
+  - 2
 --- !u!1 &1971945183
 GameObject:
   m_ObjectHideFlags: 0

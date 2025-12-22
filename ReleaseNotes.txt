@@ -1,0 +1,117 @@
+Release Notes - Red vs Green V5 (vs V6 prof)
+============================================
+
+Equipe
+------
+- Ali FASSY FEHRY (solo).
+- Contrainte: impossible de rejoindre un groupe, projet realisé seul.
+-Le durée a connue 6 versions et a pris environ 30-35h de travail. La V5 est la version retenue. 
+
+Objectif du travail :
+----------------------------------
+- Respecter l'esprit du projet (BT + scripts), sans toucher aux params de base "wait entre 2 tirs, logique
+- de l'équipe verte".
+- Améliorer la prise de decision en temps reel.
+- Stabiliser le endgame quand il ne reste que des drones.
+- Tracer et justifier les choix via logs et tests de parties.
+
+Reflexion strategique et tactique
+---------------------------------
+1) Early game: casser les tourelles vertes vite
+   - But: reduire le DPS (dégat par seconde) adverse et ouvrir la map.
+   - Focus: cible partagee par squad, suppression des cibles une par une
+
+2) Mid game: eviter la dispersion
+   - But: limiter les tirs perdus et les trajectoires inutiles.
+   - Focus: re-lock sur cible valide, drop si hors portee.
+
+3) End game (drones only): focus-fire + hit and run
+   - But: tuer un drone sans se faire tirer dessus. (Réflexhion Player vs Player)
+   - Focus: une cible globale, distance de kite, arc d'attaque (vautour).
+   -On tire et on tourne en même temps comme un vautour. On se base sur le fait que les balles vertes sont droites. 
+
+Ce qui a ete developpé: 
+------------------------------------------
+
+A) Arbres de comportement (BT)
+1) DroneRedBehavior.asset
+   - Refactor complet: sequence d'attaque plus stricte.
+   - Verification de cible (TargetStillAlive) avant tir.
+   - Gate "EnemyInRange" avant tir.
+   - Cooldown de salves avec Wait random 1-2s.
+   - Maintien de cible vs recalcule trop frequents.
+
+2) TurretRedBehavior.asset
+   - Ajustements du tir predictif et acquisition. 
+   -(on focus majoritairement sur les tourelles ennemies sur le early game.)
+   -Malheuresement, dans notre stratégie, les tourelles succombent relativement vite dans le gameplay mais 
+   -assure un rôle d'affaiblissement efficace. 
+
+B) Scripts C#
+1) Ciblage et priorites
+   - AcquirePriorityTarget.cs: selection de cibles, fallback, focus endgame.
+   - TargetStillAlive.cs: drop des cibles mortes/invalides/hors range.
+   - SelectEnemyDrone.cs / SelectEnemyTurret.cs: filtrage de cibles vivantes.
+   - EnemyInRange.cs: verif range avant tir, evite du spam.
+
+2) Endgame focus-fire
+   - ArmyManagerRed.cs: cible globale sur le drone le plus faible (HP + proximite).
+   - Changement automatique des cibles quand tourelles vertes = 0.
+
+3) Hit and run (kiting)
+   - MySeek.cs: arc de vol, distance min/max, retrait si trop proche.
+   - ces paramétres sont modifiables et influe sur la survie finale. 
+   - Lissage des trajectories (repath rate + seuil de changement).
+
+4) Kamikaze (optionnel, on peut remporter la partie sans, mais c'est une idée qui peut être intéressante)
+   - RedKamikazeDrone.cs: drone kamikaze + explosion.
+   - Bombe CARTOON visible (sphere + fuse).
+
+5) Logs et diagnostic
+   - RedBattleLogger.cs: timeline des decisions et tirs.
+   - Logs conditionnels apres 30s pour limiter le bruit.
+   - Ce fichier s'update (suppression au lancement d'une nouvelle partie) et a été 
+   -vitale pour le développement. 
+
+C) Scene / configuration
+   - RedVersusGreenBattle.unity: alignement des params (kamikaze count, target list).
+
+Autres developpements
+---------------------
+- Ajout de heal par tourelles (systeme fonctionnel).
+- (move to heal a été codé, mais n'a pas été retenu pour le gameplay.) 
+- Le heal n'a finalement pas joué un grand role dans le gameplay. 
+- Ajustement du tir rouge (minFireInterval 1s).
+- Securisation des cibles "dead" et correction des boucles de freeze.
+
+Pistes essayees (retours)
+-------------------------
+- Defensive ring: trop rigide, ralentit l'offensive -> abandonne.
+- Heal agressif: fonctionnel mais pas decisive, peut distraire les drones -> a activer si besoin.
+- Focus tourelles 100%: bon early, mais risque de blocage endgame -> ajoute fallback.
+- Kiting tres agressif: evite le melee mais peut reduire le DPS -> ajuste par distances.
+
+Remarques particulieres (limites et risques)
+---------------------------------------------
+- Kamikaze + degats 100: mecanique nouvelle, peut etre jugee "hors scope".
+- Kiting peut rendre le mouvement peu naturel si le repath est trop rapide.
+- Endgame focus-fire peut changer de cible trop vite si plusieurs drones verts sont low HP.
+- Logs coupes a la victoire pour eviter le spam.
+
+Voies d'amelioration
+--------------------
+- Verrou de cible 2-3s en endgame pour eviter le "thrash".
+- Ajuster distances de kite en fonction du nombre d'ennemis.
+- Mode safe sans kamikaze si le prof refuse les ajouts de gameplay.
+- Fichier de config unique pour basculer les modes (safe/aggressif).
+
+
+Repartition de la production
+----------------------------
+- 100% par Ali FASSY FEHRY (seul).
+
+Tests / validation
+------------------
+- Plusieurs runs compares via RedBattleLog.txt.
+- Mesure des intervalles de tir (moyenne 1.5-1.8s sur drones).
+- Verification de l'activation endgame (cibles globales).

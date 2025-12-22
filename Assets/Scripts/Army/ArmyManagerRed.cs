@@ -33,7 +33,8 @@ public class ArmyManagerRed : ArmyManager
 
     [Header("Kamikaze")]
     [SerializeField] bool m_EnableKamikaze = true;
-    [SerializeField] int m_KamikazeCount = 3;
+    [SerializeField] int m_KamikazeCount = 1;
+    [SerializeField] int[] m_KamikazeTurretTargets = new int[] { 2 };
 
     float m_PhaseTimer;
     readonly Dictionary<IArmyElement, int> m_SquadIndexByElement = new Dictionary<IArmyElement, int>();
@@ -403,20 +404,51 @@ public class ArmyManagerRed : ArmyManager
     {
         if (!m_EnableKamikaze || m_KamikazeCount <= 0)
         {
+            RemoveKamikazeFromAll();
             return;
         }
 
+        int desiredCount = m_KamikazeCount;
+        if (m_KamikazeTurretTargets != null && m_KamikazeTurretTargets.Length > 0)
+        {
+            desiredCount = Mathf.Min(desiredCount, m_KamikazeTurretTargets.Length);
+        }
+
         int assigned = 0;
+        int targetSlot = 0;
         foreach (var drone in m_ArmyElements.OfType<Drone>())
         {
-            if (assigned >= m_KamikazeCount)
+            if (assigned >= desiredCount)
             {
-                break;
+                if (drone != null)
+                {
+                    var existing = drone.GetComponent<RedKamikazeDrone>();
+                    if (existing != null)
+                    {
+                        Destroy(existing);
+                    }
+                }
+                continue;
             }
 
-            if (drone != null && drone.GetComponent<RedKamikazeDrone>() == null)
+            if (drone != null)
             {
-                drone.gameObject.AddComponent<RedKamikazeDrone>();
+                var kamikaze = drone.GetComponent<RedKamikazeDrone>();
+                if (kamikaze == null)
+                {
+                    kamikaze = drone.gameObject.AddComponent<RedKamikazeDrone>();
+                }
+
+                if (kamikaze != null && m_KamikazeTurretTargets != null && targetSlot < m_KamikazeTurretTargets.Length)
+                {
+                    var explicitTarget = FindEnemyTurretByIndex(m_KamikazeTurretTargets[targetSlot]);
+                    if (explicitTarget != null)
+                    {
+                        kamikaze.SetExplicitTarget(explicitTarget);
+                    }
+                    targetSlot++;
+                }
+
                 assigned++;
             }
         }
@@ -425,6 +457,45 @@ public class ArmyManagerRed : ArmyManager
         {
             RedBattleLogger.Log($"Kamikaze assigned: {assigned} drone(s)");
         }
+    }
+
+    void RemoveKamikazeFromAll()
+    {
+        foreach (var drone in m_ArmyElements.OfType<Drone>())
+        {
+            if (drone == null) continue;
+            var existing = drone.GetComponent<RedKamikazeDrone>();
+            if (existing != null)
+            {
+                Destroy(existing);
+            }
+        }
+    }
+
+    Transform FindEnemyTurretByIndex(int index)
+    {
+        foreach (var turret in GetAllEnemiesOfType<Turret>(false))
+        {
+            if (turret == null) continue;
+            var health = turret.GetComponentInChildren<Health>();
+            if (health != null && health.Value <= 0f) continue;
+            if (TryGetTurretIndex(turret.name, out int turretIndex) && turretIndex == index)
+            {
+                return turret.transform;
+            }
+        }
+        return null;
+    }
+
+    bool TryGetTurretIndex(string turretName, out int index)
+    {
+        index = -1;
+        if (string.IsNullOrEmpty(turretName)) return false;
+        int open = turretName.LastIndexOf('(');
+        int close = turretName.LastIndexOf(')');
+        if (open < 0 || close <= open + 1) return false;
+        string inner = turretName.Substring(open + 1, close - open - 1);
+        return int.TryParse(inner, out index);
     }
 
     public int CountAliveEnemies<T>() where T : ArmyElement
